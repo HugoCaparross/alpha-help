@@ -29,6 +29,17 @@ async function getAuthenticatedUser() {
   return user;
 }
 
+/**
+ * Notifica al dashboard que el progreso puede haber cambiado.
+ */
+function notifyProgressUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new Event("alpha-help:progress-updated"),
+    );
+  }
+}
+
 function isValidSessionOrder(sessionOrder: number): boolean {
   return (
     Number.isInteger(sessionOrder) &&
@@ -55,11 +66,8 @@ export async function markSessionCompleted(sessionId: string): Promise<void> {
     session_id: sessionId,
   });
 
-  if (!error) {
-    return;
-  }
-
-  if (error.code === UNIQUE_VIOLATION) {
+  if (!error || error.code === UNIQUE_VIOLATION) {
+    notifyProgressUpdated();
     return;
   }
 

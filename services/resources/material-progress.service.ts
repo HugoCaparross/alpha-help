@@ -5,6 +5,7 @@ const MATERIAL_VIEWS_TABLE = "material_views" as const;
 
 /** Introducción + 9 sesiones. */
 export const TOTAL_MATERIAL_CONTENTS = 10;
+
 const FIRST_SESSION_ORDER = 0;
 const LAST_SESSION_ORDER = 9;
 
@@ -12,6 +13,7 @@ const ERROR_UNAUTHENTICATED = "Usuario no autenticado.";
 const ERROR_REGISTER = "No se ha podido registrar la consulta del material.";
 const ERROR_CHECK = "No se ha podido comprobar el progreso del material.";
 const ERROR_PROGRESS = "No se ha podido recuperar el progreso.";
+
 const UNIQUE_VIOLATION = "23505";
 
 async function getAuthenticatedUser() {
@@ -22,6 +24,19 @@ async function getAuthenticatedUser() {
   }
 
   return user;
+}
+
+/**
+ * Notifica al dashboard que el progreso puede haber cambiado.
+ *
+ * No modifica los datos ni sustituye el sistema de seguimiento.
+ */
+function notifyProgressUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new Event("alpha-help:progress-updated"),
+    );
+  }
 }
 
 function isValidSessionOrder(sessionOrder: number): boolean {
@@ -47,6 +62,7 @@ export async function markMaterialAsCompleted(
   });
 
   if (!error || error.code === UNIQUE_VIOLATION) {
+    notifyProgressUpdated();
     return;
   }
 
@@ -106,7 +122,10 @@ export async function getCompletedSessionsCount(): Promise<number> {
     throw new Error(ERROR_PROGRESS);
   }
 
-  return Math.min(count ?? 0, TOTAL_MATERIAL_CONTENTS);
+  return Math.min(
+    count ?? 0,
+    TOTAL_MATERIAL_CONTENTS,
+  );
 }
 
 export async function getMaterialProgress(
@@ -122,5 +141,8 @@ export async function getMaterialProgress(
   }
 
   const completed = await getCompletedSessionsCount();
-  return Math.round((completed / normalizedTotal) * 100);
+
+  return Math.round(
+    (completed / normalizedTotal) * 100,
+  );
 }

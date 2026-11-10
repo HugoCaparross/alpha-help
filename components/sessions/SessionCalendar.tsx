@@ -46,6 +46,15 @@ function getSessionDate(
     item: StudyCalendarItem,
     region: Region,
 ): string | null {
+    // La programación oficial tiene prioridad.
+    const officialDate =
+        region === "spain"
+            ? item.spainDate
+            : item.latamDate;
+
+    if (officialDate) return officialDate;
+
+    // Se conserva Supabase como respaldo.
     const order = getSessionOrder(item);
 
     if (order === null) return null;
@@ -67,7 +76,13 @@ function formatDate(
 ): string {
     if (!value) return "Fecha por confirmar";
 
-    const timestamp = Date.parse(value);
+    // Las fechas YYYY-MM-DD representan días del calendario,
+    // no instantes UTC que deban convertirse a otra zona horaria.
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+    const timestamp = dateOnly
+        ? Date.parse(`${value}T00:00:00.000Z`)
+        : Date.parse(value);
 
     if (!Number.isFinite(timestamp)) {
         return "Fecha por confirmar";
@@ -77,7 +92,7 @@ function formatDate(
         day: "numeric",
         month: "long",
         year: "numeric",
-        timeZone: getTimeZone(region),
+        timeZone: dateOnly ? "UTC" : getTimeZone(region),
     }).format(new Date(timestamp));
 }
 
@@ -87,18 +102,10 @@ function formatTime(
 ): string {
     if (!value) return "";
 
-    const timestamp = Date.parse(value);
-
-    if (!Number.isFinite(timestamp)) return "";
-
-    return (
-        new Intl.DateTimeFormat("es-ES", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hourCycle: "h23",
-            timeZone: getTimeZone(region),
-        }).format(new Date(timestamp)) + " h"
-    );
+    // Horarios definidos en la programación oficial:
+    // España: 19:00 h.
+    // Latinoamérica: 11:00 h Colombia.
+    return region === "spain" ? "19:00 h" : "11:00 h";
 }
 
 export default function SessionCalendar({
@@ -348,18 +355,21 @@ export default function SessionCalendar({
                                 </div>
                             </div>
 
-                            {loading ? (
+                            {loading && (
                                 <p className="session-calendar__feedback">
-                                    Cargando calendario...
+                                    Comprobando la programación guardada...
                                 </p>
-                            ) : loadError ? (
+                            )}
+
+                            {loadError && (
                                 <div
                                     className="session-calendar__error"
-                                    role="alert"
+                                    role="status"
                                 >
                                     <p>
-                                        No se ha podido cargar el calendario
-                                        actualizado.
+                                        No se ha podido comprobar la programación
+                                        guardada. Se muestran las fechas oficiales
+                                        del calendario.
                                     </p>
 
                                     <button
@@ -370,94 +380,84 @@ export default function SessionCalendar({
                                         Reintentar
                                     </button>
                                 </div>
-                            ) : (
-                                <>
-                                    <div className="session-calendar__list">
-                                        {STUDY_CALENDAR.map((item) => {
-                                            const date = getSessionDate(
-                                                sessions,
-                                                item,
-                                                region,
-                                            );
-
-                                            return (
-                                                <article
-                                                    key={item.key}
-                                                    className={`session-calendar__item${!item.hasContent
-                                                            ? " session-calendar__item--closing"
-                                                            : ""
-                                                        }`}
-                                                >
-                                                    <div className="session-calendar__item-number">
-                                                        {item.label}
-                                                    </div>
-
-                                                    <div className="session-calendar__item-main">
-                                                        <div className="session-calendar__item-date">
-                                                            <CalendarDays
-                                                                size={15}
-                                                                strokeWidth={1.8}
-                                                                aria-hidden="true"
-                                                            />
-                                                            <span>
-                                                                {formatDate(
-                                                                    date,
-                                                                    region,
-                                                                )}
-                                                            </span>
-                                                        </div>
-
-                                                        {date && (
-                                                            <div className="session-calendar__item-date">
-                                                                <Clock3
-                                                                    size={15}
-                                                                    strokeWidth={1.8}
-                                                                    aria-hidden="true"
-                                                                />
-                                                                <span>
-                                                                    {formatTime(
-                                                                        date,
-                                                                        region,
-                                                                    )}
-                                                                </span>
-                                                            </div>
-                                                        )}
-
-                                                        <h3>{item.topic}</h3>
-
-                                                        {!item.hasContent && (
-                                                            <span className="session-calendar__description">
-                                                                Sesión adicional
-                                                                de cierre.
-                                                            </span>
-                                                        )}
-                                                    </div>
-
-                                                    <div className="session-calendar__item-status">
-                                                        {item.hasContent ? (
-                                                            <CheckCircle2
-                                                                size={18}
-                                                                strokeWidth={1.8}
-                                                                aria-hidden="true"
-                                                            />
-                                                        ) : (
-                                                            <span>Cierre</span>
-                                                        )}
-                                                    </div>
-                                                </article>
-                                            );
-                                        })}
-                                    </div>
-
-                                    <p className="session-calendar__note">
-                                        Las fechas se obtienen de la
-                                        programación guardada en la
-                                        plataforma. La sesión de cierre no
-                                        dispone actualmente de una fecha
-                                        independiente en la tabla de sesiones.
-                                    </p>
-                                </>
                             )}
+
+                            <div className="session-calendar__list">
+                                {STUDY_CALENDAR.map((item) => {
+                                    const date = getSessionDate(
+                                        sessions,
+                                        item,
+                                        region,
+                                    );
+
+                                    return (
+                                        <article
+                                            key={item.key}
+                                            className={`session-calendar__item${!item.hasContent
+                                                ? " session-calendar__item--closing"
+                                                : ""
+                                                }`}
+                                        >
+                                            <div className="session-calendar__item-number">
+                                                {item.label}
+                                            </div>
+
+                                            <div className="session-calendar__item-main">
+                                                <div className="session-calendar__item-date">
+                                                    <CalendarDays
+                                                        size={15}
+                                                        strokeWidth={1.8}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>
+                                                        {formatDate(date, region)}
+                                                    </span>
+                                                </div>
+
+                                                {date && (
+                                                    <div className="session-calendar__item-date">
+                                                        <Clock3
+                                                            size={15}
+                                                            strokeWidth={1.8}
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span>
+                                                            {formatTime(date, region)}
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                <h3>{item.topic}</h3>
+
+                                                {!item.hasContent && (
+                                                    <span className="session-calendar__description">
+                                                        Sesión adicional
+                                                        de cierre.
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="session-calendar__item-status">
+                                                {item.hasContent ? (
+                                                    <CheckCircle2
+                                                        size={18}
+                                                        strokeWidth={1.8}
+                                                        aria-hidden="true"
+                                                    />
+                                                ) : (
+                                                    <span>Cierre</span>
+                                                )}
+                                            </div>
+                                        </article>
+                                    );
+                                })}
+                            </div>
+
+                            <p className="session-calendar__note">
+                                Las fechas se obtienen de la programación
+                                oficial del programa para tu región. La sesión
+                                de cierre también está incluida en este calendario.
+                            </p>
                         </div>
 
                         <footer className="session-calendar-modal__footer">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import DashboardHeader from "./DashboardHeader";
 import DashboardInfo from "./DashboardInfo";
@@ -22,6 +22,8 @@ const DASHBOARD_LOAD_ERROR =
 const DASHBOARD_LOADING =
   "Cargando panel...";
 
+const DASHBOARD_REFRESH_INTERVAL = 30_000;
+
 export default function DashboardView() {
   const [dashboard, setDashboard] =
     useState<DashboardData | null>(null);
@@ -32,10 +34,45 @@ export default function DashboardView() {
   const [error, setError] =
     useState("");
 
+  const loadDashboard = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
+
+      try {
+        const data =
+          await getDashboardData();
+
+        setDashboard(data);
+        setError("");
+      } catch (loadError) {
+        if (
+          process.env.NODE_ENV ===
+          "development"
+        ) {
+          console.error(loadError);
+        }
+
+        // En una actualización silenciosa conservamos
+        // los últimos datos válidos del participante.
+        if (!silent) {
+          setError(DASHBOARD_LOAD_ERROR);
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     let cancelled = false;
 
-    async function loadDashboard() {
+    async function loadInitialDashboard() {
       setLoading(true);
       setError("");
 
@@ -43,17 +80,15 @@ export default function DashboardView() {
         const data =
           await getDashboardData();
 
-        if (cancelled) {
-          return;
+        if (!cancelled) {
+          setDashboard(data);
         }
-
-        setDashboard(data);
-      } catch (error) {
+      } catch (loadError) {
         if (
           process.env.NODE_ENV ===
           "development"
         ) {
-          console.error(error);
+          console.error(loadError);
         }
 
         if (!cancelled) {
@@ -68,12 +103,60 @@ export default function DashboardView() {
       }
     }
 
-    void loadDashboard();
+    function refreshDashboard() {
+      if (
+        cancelled ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+
+      void loadDashboard(true);
+    }
+
+    void loadInitialDashboard();
+
+    const interval = window.setInterval(
+      refreshDashboard,
+      DASHBOARD_REFRESH_INTERVAL,
+    );
+
+    window.addEventListener(
+      "focus",
+      refreshDashboard,
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      refreshDashboard,
+    );
+
+    window.addEventListener(
+      "alpha-help:progress-updated",
+      refreshDashboard,
+    );
 
     return () => {
       cancelled = true;
+
+      window.clearInterval(interval);
+
+      window.removeEventListener(
+        "focus",
+        refreshDashboard,
+      );
+
+      document.removeEventListener(
+        "visibilitychange",
+        refreshDashboard,
+      );
+
+      window.removeEventListener(
+        "alpha-help:progress-updated",
+        refreshDashboard,
+      );
     };
-  }, []);
+  }, [loadDashboard]);
 
   if (loading) {
     return (

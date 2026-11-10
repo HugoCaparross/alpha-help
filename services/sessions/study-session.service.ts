@@ -5,6 +5,10 @@ import {
   isSpain,
   type Region,
 } from "@/lib/utils/regions";
+import {
+  SPAIN_SESSION_DATES,
+  LATAM_SESSION_DATES,
+} from "@/lib/constants/study-calendar";
 import type {
   Session,
   SessionWithStatus,
@@ -61,9 +65,126 @@ interface SessionRow {
   | null;
 }
 
+/**
+ * Convierte una fecha civil y una hora local de una región
+ * en un instante ISO.
+ *
+ * Utiliza zonas horarias IANA para aplicar correctamente
+ * los cambios de horario de verano e invierno.
+ */
+function getRegionalReleaseDate(
+  sessionOrder: number,
+  region: Region,
+): string | null {
+  const date =
+    region === "spain"
+      ? SPAIN_SESSION_DATES[sessionOrder]
+      : LATAM_SESSION_DATES[sessionOrder];
+
+  if (!date) {
+    return null;
+  }
+
+  const timeZone =
+    region === "spain"
+      ? "Europe/Madrid"
+      : "America/Bogota";
+
+  const localHour =
+    region === "spain"
+      ? 19
+      : 11;
+
+  const localMinute = 0;
+
+  const [
+    year,
+    month,
+    day,
+  ] = date.split("-").map(Number);
+
+  const targetUtc = Date.UTC(
+    year,
+    month - 1,
+    day,
+    localHour,
+    localMinute,
+  );
+
+  const formatter =
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+
+  let timestamp = targetUtc;
+
+  for (
+    let attempt = 0;
+    attempt < 4;
+    attempt += 1
+  ) {
+    const parts =
+      formatter.formatToParts(
+        new Date(timestamp),
+      );
+
+    const values = Object.fromEntries(
+      parts.map((part) => [
+        part.type,
+        part.value,
+      ]),
+    );
+
+    const representedUtc = Date.UTC(
+      Number(values.year),
+      Number(values.month) - 1,
+      Number(values.day),
+      Number(values.hour),
+      Number(values.minute),
+    );
+
+    const difference =
+      targetUtc - representedUtc;
+
+    if (difference === 0) {
+      break;
+    }
+
+    timestamp += difference;
+  }
+
+  return new Date(timestamp).toISOString();
+}
+
+/**
+ * Convierte una fila de Supabase
+ * al modelo utilizado por la aplicación.
+ *
+ * Las fechas de study-calendar.ts tienen prioridad.
+ * Las fechas originales de Supabase se mantienen
+ * como respaldo cuando no existe programación central.
+ */
 function mapSession(
   row: SessionRow,
 ): Session {
+  const officialSpainDate =
+    getRegionalReleaseDate(
+      row.session_order,
+      "spain",
+    );
+
+  const officialLatamDate =
+    getRegionalReleaseDate(
+      row.session_order,
+      "latam",
+    );
+
   return {
     id: row.id,
     title: row.title,
@@ -77,8 +198,10 @@ function mapSession(
     sessionOrder:
       row.session_order,
     releaseDateSpain:
+      officialSpainDate ??
       row.release_date_spain,
     releaseDateLatam:
+      officialLatamDate ??
       row.release_date_latam,
     liveEndedAt:
       row.live_ended_at,
