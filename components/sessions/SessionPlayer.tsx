@@ -64,33 +64,83 @@ export default function SessionPlayer({
   useEffect(() => {
     let cancelled = false;
 
-    isSessionCompleted(session.id)
-      .then((value) => {
+    hasRegistered.current = false;
+    setCompleted(false);
+    setError("");
+    setMarking(false);
+    setStatusCheck({ sessionId: session.id, checking: true });
+
+    async function syncSessionProgress() {
+      try {
+        const alreadyCompleted = await isSessionCompleted(session.id);
+
         if (cancelled) {
           return;
         }
 
-        hasRegistered.current = value;
-        setCompleted(value);
-      })
-      .catch((err: unknown) => {
+        hasRegistered.current = alreadyCompleted;
+        setCompleted(alreadyCompleted);
+
+        // En diferido, abrir el reproductor equivale a registrar el acceso.
+        // No se mide el tiempo ni el porcentaje de reproducción.
+        if (
+          !alreadyCompleted &&
+          session.status === "ended" &&
+          (session.zoomRecordingUrl?.trim().length ?? 0) > 0
+        ) {
+          setMarking(true);
+
+          try {
+            await markSessionCompleted(session.id);
+
+            if (cancelled) {
+              return;
+            }
+
+            hasRegistered.current = true;
+            setCompleted(true);
+            onCompleted?.();
+          } catch (err) {
+            if (process.env.NODE_ENV === "development") {
+              console.error(err);
+            }
+
+            if (!cancelled) {
+              hasRegistered.current = false;
+              setError(ERROR_REGISTER);
+            }
+          } finally {
+            if (!cancelled) {
+              setMarking(false);
+            }
+          }
+        }
+      } catch (err) {
         if (process.env.NODE_ENV === "development") {
           console.error(err);
         }
-      })
-      .finally(() => {
+
         if (!cancelled) {
-          setStatusCheck({
-            sessionId: session.id,
-            checking: false,
-          });
+          setError(ERROR_REGISTER);
         }
-      });
+      } finally {
+        if (!cancelled) {
+          setStatusCheck({ sessionId: session.id, checking: false });
+        }
+      }
+    }
+
+    void syncSessionProgress();
 
     return () => {
       cancelled = true;
     };
-  }, [session.id]);
+  }, [
+    session.id,
+    session.status,
+    session.zoomRecordingUrl,
+    onCompleted,
+  ]);
 
   const registerSession = useCallback(async () => {
     if (hasRegistered.current) {
@@ -211,16 +261,45 @@ export default function SessionPlayer({
           </div>
         </div>
 
-        {session.zoomRecordingUrl ? (
-          <a
-            href={session.zoomRecordingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="session-player__recording-link session-player__recording-link--large"
-          >
-            <ExternalLink size={17} aria-hidden="true" />
-            Ver grabación
-          </a>
+        {session.zoomRecordingUrl && session.zoomRecordingUrl.trim() ? (
+          <>
+            <a
+              href={session.zoomRecordingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="session-player__recording-link session-player__recording-link--large"
+            >
+              <ExternalLink size={17} aria-hidden="true" />
+              Ver grabación
+            </a>
+
+            <div className="session-player__watched-bar" aria-live="polite">
+              {marking || checkingStatus ? (
+                <span className="session-player__watched-hint">
+                  Registrando el acceso a la sesión...
+                </span>
+              ) : completed ? (
+                <span className="session-player__watched-confirmed">
+                  <CheckCircle2 size={18} />
+                  Acceso a la sesión registrado.
+                </span>
+              ) : error ? (
+                <>
+                  <p className="session-player-error" role="alert">
+                    {error}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleManualMark}
+                    disabled={marking || checkingStatus}
+                  >
+                    Reintentar registro
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </>
         ) : (
           <div className="session-player__recording-pending">
             <FileVideo size={20} aria-hidden="true" />
